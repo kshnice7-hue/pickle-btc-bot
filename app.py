@@ -461,6 +461,7 @@ def _summarize_wallet(wallet: dict[str, Any]) -> dict[str, Any] | None:
         "total_maintenance_margin_usd": _num(wallet.get("totalMaintenanceMargin")),
         "account_im_rate": _num(wallet.get("accountIMRate")),
         "account_mm_rate": _num(wallet.get("accountMMRate")),
+        "raw_account_fields": {k: v for k, v in wallet.items() if k != "coin"},
         "coins": coins,
     }
 
