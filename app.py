@@ -596,6 +596,15 @@ async def status(symbol: str = Query(default=DEFAULT_SYMBOL), _: None = Depends(
         raise _to_http(exc) from exc
 
 
+@app.get("/public-status")
+async def public_status(symbol: str = Query(default=DEFAULT_SYMBOL)) -> dict[str, Any]:
+    bot: BotRuntime = app.state.bot
+    try:
+        return await bot.get_status(symbol.upper())
+    except BybitError as exc:
+        raise _to_http(exc) from exc
+
+
 @app.post("/order")
 async def order(req: OrderRequest, _: None = Depends(require_admin)) -> dict[str, Any]:
     bot: BotRuntime = app.state.bot
