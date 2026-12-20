@@ -1,10 +1,12 @@
 """Pure decision logic for the 5-second position manager (no I/O, easy to test).
 
 Rules (per the PickleBTCBot brief):
-- While a position is open, the exchange-side stop loss (and take profit) must
-  always exist.
-- Once unrealised profit reaches >= 1R (R = |entry - initial stop|), move the
-  stop loss to breakeven and start trailing with 2 x ATR(4H).
+- A stop loss that is absent from the exchange is respected, not re-attached:
+  when the operator clears it on purpose (POST /tpsl stop_loss=0, or cancelling
+  the SL order), the loop leaves the position without a stop loss until one is
+  set explicitly again via POST /tpsl or POST /order.
+- Once unrealised profit reaches >= 1R (R = |entry - initial stop|), move an
+  existing stop loss to breakeven and start trailing with 2 x ATR(4H).
 - Once profit reaches >= 2R, tighten the trail to 2 x ATR(1H).
 - The stop loss is never loosened (only moved toward profit), and small changes
   below a minimum improvement threshold are skipped to avoid API spam.
@@ -68,16 +70,13 @@ def decide_position_update(
     # so a tick-level rounding never causes an instant stop-out.
     sl_round_dir = "down" if side == "Buy" else "up"
 
-    # ---- A) Exchange-side stop loss must always exist --------------------
-    if cur_sl <= 0:
-        cand = round_to_tick(initial_sl, tick_size, sl_round_dir)
-        if valid_sl_side(side, cand, last, tick_size):
-            out.stop_loss = cand
-            out.reasons.append(f"attach_missing_sl={fmt_num(cand)}")
-        cur_sl = 0.0
+    # ---- A) An absent exchange stop loss is left alone -------------------
+    # No stop loss on the exchange means it was cleared on purpose (operator
+    # directive / manual cancel): never re-attach one here. The loop only
+    # manages a stop loss that is already on the exchange (section B).
 
-    # ---- B) Breakeven + 2xATR trailing once >= 1R -----------------------
-    if profit_r >= be_trigger_r:
+    # ---- B) Breakeven + 2xATR trailing once >= 1R (existing SL only) ----
+    if profit_r >= be_trigger_r and cur_sl > 0:
         candidates = [entry]  # breakeven
         if atr4h and atr4h > 0:
             trail4 = peak - trail_mult * atr4h if d > 0 else trough + trail_mult * atr4h
@@ -90,18 +89,13 @@ def decide_position_update(
         target = round_to_tick(target, tick_size, sl_round_dir)
 
         if valid_sl_side(side, target, last, tick_size):
-            if cur_sl <= 0:
-                if out.stop_loss is None or (target > out.stop_loss if d > 0 else target < out.stop_loss):
-                    out.stop_loss = target
-                    out.reasons.append(f"profit {profit_r:.2f}R -> SL {fmt_num(target)} (was none)")
-            else:
-                improve = (target - cur_sl) if d > 0 else (cur_sl - target)
-                min_improve = max(tick_size * 2, last * min_improve_ratio)
-                if improve >= min_improve:
-                    out.stop_loss = target
-                    at_be = abs(target - entry) <= max(tick_size * 2, last * 0.0002)
-                    label = "breakeven" if at_be else "trail"
-                    out.reasons.append(f"{label} {profit_r:.2f}R -> SL {fmt_num(target)}")
+            improve = (target - cur_sl) if d > 0 else (cur_sl - target)
+            min_improve = max(tick_size * 2, last * min_improve_ratio)
+            if improve >= min_improve:
+                out.stop_loss = target
+                at_be = abs(target - entry) <= max(tick_size * 2, last * 0.0002)
+                label = "breakeven" if at_be else "trail"
+                out.reasons.append(f"{label} {profit_r:.2f}R -> SL {fmt_num(target)}")
 
     # ---- C) Restore a take profit that vanished from the exchange -------
     if tp_exchange <= 0 and state_tp > 0 and valid_tp_side(side, state_tp, last, tick_size):

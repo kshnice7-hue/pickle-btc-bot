@@ -1,9 +1,11 @@
-"""5-second position manager: breakeven at +1R, 2xATR trailing stop, exchange SL/TP always kept.
+"""5-second position manager: breakeven at +1R, 2xATR trailing stop on an existing SL.
 
 The loop queries open USDT-margined linear positions from Bybit, updates the
 exchange-side stop loss when the rules say so, and never loosens an existing
-stop loss. All state is also mirrored to a small JSON file (best effort, since
-Render's free filesystem is ephemeral).
+stop loss. A stop loss that is absent from the exchange is respected (manual
+clear via POST /tpsl stop_loss=0) and never re-attached. All state is also
+mirrored to a small JSON file (best effort, since Render's free filesystem is
+ephemeral).
 """
 
 from __future__ import annotations

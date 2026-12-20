@@ -133,10 +133,16 @@ def test_min_improvement_threshold_skips_tiny_move():
     assert d.changed() is False
 
 
-def test_attaches_missing_sl():
+def test_missing_sl_is_not_reattached():
+    # SL cleared on purpose (POST /tpsl stop_loss=0): the loop leaves it clear
     d = _decide(last=47200.0, sl_exchange=0.0, state_sl=0.0)
-    assert d.stop_loss == 48150.0
-    assert any("attach_missing_sl" in r for r in d.reasons)
+    assert d.stop_loss is None
+    assert d.changed() is False
+    # ... even once the short is deep in profit (>= 1R, >= 2R)
+    d2 = _decide(last=44000.0, trough=44000.0, sl_exchange=0.0, state_sl=0.0)
+    assert d2.profit_r > 2.0
+    assert d2.stop_loss is None
+    assert d2.changed() is False
 
 
 def test_restores_missing_tp():
